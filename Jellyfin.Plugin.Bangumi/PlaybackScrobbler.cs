@@ -107,12 +107,9 @@ public class PlaybackScrobbler(IUserDataManager userDataManager, OAuthStore stor
             }
             else
             {
-                if (subjectId == 0)
-                {
-                    episode ??= await api.GetEpisode(episodeId, CancellationToken.None);
-                    if (episode != null)
-                        subjectId = episode.ParentId;
-                }
+                episode ??= await api.GetEpisode(episodeId, CancellationToken.None);
+                if (episode != null && episode.ParentId > 0)
+                    subjectId = episode.ParentId;
 
                 var subject = await api.GetSubject(subjectId, CancellationToken.None);
                 if (subject?.IsNSFW == true && Configuration.SkipNSFWPlaybackReport)
