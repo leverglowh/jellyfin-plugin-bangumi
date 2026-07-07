@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Bangumi.Configuration;
@@ -23,6 +25,9 @@ public class EpisodeProvider(BangumiApi api, Logger<EpisodeProvider> log, ILibra
 {
     private static PluginConfiguration Configuration => Plugin.Instance!.Configuration;
 
+    private static readonly Regex SubjectTagRegex =
+        new(@"\[bgm(?:id)?[-=](\d+)\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     public int Order => -5;
     public string Name => Constants.ProviderName;
 
@@ -39,7 +44,8 @@ public class EpisodeProvider(BangumiApi api, Logger<EpisodeProvider> log, ILibra
         // throw execption will cause the episode to not show up anywhere
         try
         {
-            episode = await parser.GetEpisode();
+            episode ??= await ResolveByFilenameSubjectTag(info, cancellationToken);
+            episode ??= await parser.GetEpisode();
 
             log.Info("metadata for {FilePath}: {EpisodeInfo}", Path.GetFileName(info.Path), episode);
         }
@@ -132,6 +138,16 @@ public class EpisodeProvider(BangumiApi api, Logger<EpisodeProvider> log, ILibra
             if (string.IsNullOrEmpty(item.OriginalTitle))
                 item.OriginalTitle = Path.GetFileNameWithoutExtension(info.Path);
         }
+    }
+
+    private async Task<Model.Episode?> ResolveByFilenameSubjectTag(EpisodeInfo info, CancellationToken token)
+    {
+        var match = SubjectTagRegex.Match(Path.GetFileName(info.Path) ?? string.Empty);
+        if (!match.Success || !int.TryParse(match.Groups[1].Value, out var subjectId) || subjectId <= 0)
+            return null;
+        if (info.IndexNumber is not { } sort) return null;
+        var episodes = await api.GetSubjectEpisodeList(subjectId, EpisodeType.Normal, sort, token);
+        return episodes?.FirstOrDefault(e => (int)e.Order == sort);
     }
 
     public Task<IEnumerable<RemoteSearchResult>> GetSearchResults(EpisodeInfo searchInfo, CancellationToken cancellationToken)
