@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -39,7 +40,11 @@ public class EpisodeProvider(BangumiApi api, Logger<EpisodeProvider> log, ILibra
         // throw execption will cause the episode to not show up anywhere
         try
         {
-            episode = await parser.GetEpisode();
+            var providerId = info.ProviderIds.FirstOrDefault(kv =>
+                string.Equals(kv.Key, Constants.ProviderName, StringComparison.OrdinalIgnoreCase)).Value;
+            if (!string.IsNullOrEmpty(providerId) && int.TryParse(providerId, out var episodeId) && episodeId > 0)
+                episode = await api.GetEpisode(episodeId, cancellationToken);
+            episode ??= await parser.GetEpisode();
 
             log.Info("metadata for {FilePath}: {EpisodeInfo}", Path.GetFileName(info.Path), episode);
         }
