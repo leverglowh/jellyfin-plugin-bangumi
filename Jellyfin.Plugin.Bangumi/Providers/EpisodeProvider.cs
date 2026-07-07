@@ -142,12 +142,35 @@ public class EpisodeProvider(BangumiApi api, Logger<EpisodeProvider> log, ILibra
 
     private async Task<Model.Episode?> ResolveByFilenameSubjectTag(EpisodeInfo info, CancellationToken token)
     {
-        var match = SubjectTagRegex.Match(Path.GetFileName(info.Path) ?? string.Empty);
+        var fileName = Path.GetFileName(info.Path) ?? string.Empty;
+        var match = SubjectTagRegex.Match(fileName);
         if (!match.Success || !int.TryParse(match.Groups[1].Value, out var subjectId) || subjectId <= 0)
+        {
+            log.Info("[bgm-tag] no subject tag in {File}", fileName);
             return null;
-        if (info.IndexNumber is not { } sort) return null;
-        var episodes = await api.GetSubjectEpisodeList(subjectId, EpisodeType.Normal, sort, token);
-        return episodes?.FirstOrDefault(e => (int)e.Order == sort);
+        }
+        if (info.IndexNumber is not { } sort)
+        {
+            log.Info("[bgm-tag] subject #{Subject} tag found but IndexNumber is null, skipping", subjectId);
+            return null;
+        }
+        log.Info("[bgm-tag] resolving subject #{Subject} at sort {Sort} from {File}", subjectId, sort, fileName);
+        var episodes = (await api.GetSubjectEpisodeList(subjectId, EpisodeType.Normal, sort, token))?.ToList();
+        if (episodes == null || episodes.Count == 0)
+        {
+            log.Warn("[bgm-tag] subject #{Subject} returned no episodes", subjectId);
+            return null;
+        }
+        log.Info("[bgm-tag] subject #{Subject} has {Count} episodes, orders=[{Orders}] indexes=[{Indexes}]",
+            subjectId, episodes.Count,
+            string.Join(",", episodes.Select(e => e.Order)),
+            string.Join(",", episodes.Select(e => e.Index)));
+        var episode = episodes.FirstOrDefault(e => (int)e.Order == sort);
+        if (episode == null)
+            log.Warn("[bgm-tag] no episode with Order=={Sort} in subject #{Subject}", sort, subjectId);
+        else
+            log.Info("[bgm-tag] matched episode #{Id} (Order {Order}, Index {Index})", episode.Id, episode.Order, episode.Index);
+        return episode;
     }
 
     public Task<IEnumerable<RemoteSearchResult>> GetSearchResults(EpisodeInfo searchInfo, CancellationToken cancellationToken)
